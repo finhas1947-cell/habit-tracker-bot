@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Habit Tracker</title>
+    <!-- Telegram Web Apps SDK -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --tg-theme-bg-color: #17212b;
+            --tg-theme-text-color: #f5f5f5;
+            --tg-theme-button-color: #2481cc;
+            --tg-theme-button-text-color: #ffffff;
+            --color-saved: #2ec4b6; /* Green/Teal for Saved Habits */
+            --color-planned: #0077b6; /* Blue for Planned Tasks */
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--tg-theme-bg-color);
+            color: var(--tg-theme-text-color);
+            margin: 0;
+            padding: 16px;
+            direction: ltr;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .btn {
+            background-color: var(--tg-theme-button-color);
+            color: var(--tg-theme-button-text-color);
+            border: none;
+            padding: 8px 14px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .calendar-toggle {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .toggle-btn {
+            flex: 1;
+            background: #24303f;
+            color: #888;
+            border: 2px solid transparent;
+            padding: 10px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .toggle-btn.active {
+            border-color: var(--tg-theme-button-color);
+            color: #fff;
+        }
+
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+
+        .calendar-day {
+            background: #24303f;
+            aspect-ratio: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            position: relative;
+            transition: transform 0.1s;
+        }
+
+        .calendar-day:active {
+            transform: scale(0.95);
+        }
+
+        .calendar-day .alt-date {
+            font-size: 9px;
+            opacity: 0.6;
+            margin-top: 2px;
+        }
+
+        /* Distinct Color Coding Rules */
+        .calendar-day.status-saved {
+            background-color: var(--color-saved) !important;
+            color: #000;
+        }
+
+        .calendar-day.status-planned {
+            background-color: var(--color-planned) !important;
+            color: #fff;
+        }
+
+        .form-container {
+            background: #24303f;
+            padding: 16px;
+            border-radius: 12px;
+            display: none;
+        }
+
+        .form-group {
+            margin-bottom: 12px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 6px;
+            font-size: 14px;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #3d4b5e;
+            background: #17212b;
+            color: #fff;
+            box-sizing: border-box;
+        }
+
+        .radio-group {
+            display: flex;
+            gap: 15px;
+            margin-top: 5px;
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        .action-buttons .btn {
+            flex: 1;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h3 id="app-title">Habit Tracker</h3>
+        <button class="btn" id="lang-btn" onclick="toggleLanguage()">አማረኛ</button>
+    </div>
+
+    <!-- Calendar System Selector -->
+    <div class="calendar-toggle">
+        <button class="toggle-btn active" id="btn-gc" onclick="setCalendarSystem('GC')">Gregorian (G.C)</button>
+        <button class="toggle-btn" id="btn-ec" onclick="setCalendarSystem('EC')">Ethiopian (E.C)</button>
+    </div>
+
+    <h4 id="month-label">June 2026 / ሰኔ 2018</h4>
+
+    <!-- Calendar Display -->
+    <div class="calendar-grid" id="calendar-container"></div>
+
+    <!-- Entry Sheet (Saves / Plans) -->
+    <div class="form-container" id="entry-form">
+        <h4 id="form-title">Manage Day</h4>
+        <input type="hidden" id="selected-date-key">
+        
+        <div class="form-group">
+            <label id="label-text">Notes / ማስታወሻ (English or አማርኛ):</label>
+            <input type="text" id="entry-text" placeholder="Type here... / እዚህ ይጻፉ...">
+        </div>
+
+        <div class="form-group">
+            <label id="label-type">Type / አይነት:</label>
+            <div class="radio-group">
+                <label><input type="radio" name="entry-type" value="saved" checked> <span id="opt-saved">Done / ተፈጽሟል (Green)</span></label>
+                <label><input type="radio" name="entry-type" value="planned"> <span id="opt-planned">Plan / እቅድ (Blue)</span></label>
+            </div>
+        </div>
+
+        <div class="action-buttons">
+            <button class="btn" style="background: #e63946;" id="btn-delete" onclick="deleteEntry()">Delete</button>
+            <button class="btn" id="btn-save" onclick="saveEntry()">Save</button>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.ready();
+        tg.expand();
+
+        // Application State
+        let currentLang = 'EN'; 
+        let currentSystem = 'GC'; 
+        let userRecords = {}; // Key: "YYYY-MM-DD", Value: { text: "", type: "saved" | "planned" }
+
+        // Approximate fixed offset calculation for demonstration (GC 2026 maps roughly to EC 2018)
+        // For production, integrate a complete structural conversion library like ethiopian-calendar.js
+        const ecOffsetDays = 7; 
+        const ecMonthName = "ሰኔ";
+        const gcMonthName = "June";
+
+        const translations = {
+            EN: {
+                title: "Habit Tracker",
+                month: "June 2026 (G.C)",
+                monthEc: "ሰኔ 2018 (E.C)",
+                label_text: "Notes (English / አማርኛ):",
+                label_type: "Classification:",
+                opt_saved: "Saved Habit (Green)",
+                opt_planned: "Planned Objective (Blue)",
+                btn_save: "Save Entry",
+                btn_delete: "Remove",
+                alert_saved: "Entry committed securely."
+            },
+            AM: {
+                title: "የልማድ መከታተያ",
+                month: "ጁን 2026 (G.C)",
+                monthEc: "ሰኔ 2018 (E.C)",
+                label_text: "ማስታወሻ (እንግሊዘኛ / አማርኛ):",
+                label_type: "አይነት:",
+                opt_saved: "የተከናወነ ልማድ (አረንጓዴ)",
+                opt_planned: "የታቀደ እቅድ (ሰማያዊ)",
+                btn_save: "መዝግብ",
+                btn_delete: "ሰርዝ",
+                alert_saved: "በስኬት ተቀምጧል።"
+            }
+        };
+
+        // Initialize App and Load Data from Telegram Cloud Storage
+        function init() {
+            try {
+                tg.CloudStorage.getItem('habit_records', (err, value) => {
+                    if (!err && value) {
+                        userRecords = JSON.parse(value);
+                    }
+                    renderCalendar();
+                });
+            } catch (e) {
+                renderCalendar();
+            }
+            updateUIStrings();
+        }
+
+        function toggleLanguage() {
+            currentLang = currentLang === 'EN' ? 'AM' : 'EN';
+            document.getElementById('lang-btn').innerText = currentLang === 'EN' ? 'አማረኛ' : 'English';
+            updateUIStrings();
+        }
+
+        function setCalendarSystem(system) {
+            currentSystem = system;
+            document.getElementById('btn-gc').classList.toggle('active', system === 'GC');
+            document.getElementById('btn-ec').classList.toggle('active', system === 'EC');
+            updateUIStrings();
+            renderCalendar();
+        }
+
+        function updateUIStrings() {
+            const t = translations[currentLang];
+            document.getElementById('app-title').innerText = t.title;
+            document.getElementById('month-label').innerText = currentSystem === 'GC' ? t.month : t.monthEc;
+            document.getElementById('label-text').innerText = t.label_text;
+            document.getElementById('label-type').innerText = t.label_type;
+            document.getElementById('opt-saved').innerText = t.opt_saved;
+            document.getElementById('opt-planned').innerText = t.opt_planned;
+            document.getElementById('btn-save').innerText = t.btn_save;
+            document.getElementById('btn-delete').innerText = t.btn_delete;
+        }
+
+        function renderCalendar() {
+            const container = document.getElementById('calendar-container');
+            container.innerHTML = '';
+            
+            // Render a standard 30-day view baseline for visualization
+            const daysInMonth = 30;
+
+            for (let i = 1; i <= daysInMonth; i++) {
+                let displayDay = i;
+                let altDay = '';
+                let dateKey = '';
+
+                if (currentSystem === 'GC') {
+                    // Main layout is Gregorian, Subtext calculates corresponding Ethiopian day
+                    dateKey = `2026-06-${String(i).padStart(2, '0')}`;
+                    let calculatedEc = i - ecOffsetDays;
+                    if (calculatedEc <= 0) {
+                        altDay = 23 + calculatedEc; // Rollover into previous EC month (ግንቦት)
+                    } else {
+                        altDay = calculatedEc;
+                    }
+                } else {
+                    // Main layout is Ethiopian, Subtext calculates corresponding Gregorian day
+                    dateKey = `2018-10-${String(i).padStart(2, '0')}`;
+                    let calculatedGc = i + ecOffsetDays;
+                    altDay = calculatedGc > 30 ? calculatedGc - 30 : calculatedGc;
+                }
+
+                const dayEl = document.createElement('div');
+                dayEl.className = 'calendar-day';
+                
+                // Read color status from user state
+                if (userRecords[dateKey]) {
+                    const record = userRecords[dateKey];
+                    if (record.type === 'saved') dayEl.classList.add('status-saved');
+                    if (record.type === 'planned') dayEl.classList.add('status-planned');
+                }
+
+                dayEl.innerHTML = `<div>${displayDay}</div><div class="alt-date">${altDay}</div>`;
+                dayEl.onclick = () => openDayForm(dateKey);
+                container.appendChild(dayEl);
+            }
+        }
+
+        function openDayForm(dateKey) {
+            document.getElementById('selected-date-key').value = dateKey;
+            document.getElementById('entry-form').style.display = 'block';
+            
+            if (userRecords[dateKey]) {
+                document.getElementById('entry-text').value = userRecords[dateKey].text;
+                document.querySelector(`input[name="entry-type"][value="${userRecords[dateKey].type}"]`).checked = true;
+            } else {
+                document.getElementById('entry-text').value = '';
+                document.querySelector('input[name="entry-type"][value="saved"]').checked = true;
+            }
+            document.getElementById('entry-text').focus();
+        }
+
+        function saveEntry() {
+            const dateKey = document.getElementById('selected-date-key').value;
+            const text = document.getElementById('entry-text').value;
+            const type = document.querySelector('input[name="entry-type"]:checked').value;
+
+            if (!text.trim()) return;
+
+            userRecords[dateKey] = { text, type };
+
+            // Save payload directly to Telegram Cloud Storage (Free, persistent)
+            try {
+                tg.CloudStorage.setItem('habit_records', JSON.stringify(userRecords));
+            } catch (e) {
+                console.error("CloudStorage save error", e);
+            }
+
+            document.getElementById('entry-form').style.display = 'none';
+            renderCalendar();
+            tg.showAlert(translations[currentLang].alert_saved);
+        }
+
+        function deleteEntry() {
+            const dateKey = document.getElementById('selected-date-key').value;
+            if (userRecords[dateKey]) {
+                delete userRecords[dateKey];
+                try {
+                    tg.CloudStorage.setItem('habit_records', JSON.stringify(userRecords));
+                } catch (e) {}
+                renderCalendar();
+            }
+            document.getElementById('entry-form').style.display = 'none';
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
